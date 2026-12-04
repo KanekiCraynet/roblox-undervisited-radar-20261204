@@ -189,7 +189,9 @@ function rank(snapshot: Snapshot): string[] {
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   });
 
-  return scored.slice(0, maxPicks).map((s) => s.id);
+  // Floor: emit only picks with p > 0.05.
+  const floored = scored.filter((s) => s.score > -2.944);
+  return floored.slice(0, maxPicks).map((s) => s.id);
 }
 
 // ---------- parsing ----------

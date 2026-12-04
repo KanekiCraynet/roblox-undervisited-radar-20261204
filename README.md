@@ -77,9 +77,16 @@ but gains up to +1.5 in a viral week via the interaction.
    - `-0.16 ≤ DRIFT < 0.10` → quiet: at most **4** picks.
    - `0.10 ≤ DRIFT < 0.30` → normal: at most **7** picks.
    - `DRIFT ≥ 0.30` → viral: at most **10** picks.
-4. **Ranking:** eligible, non-spike games sorted by `SCORE` descending, take
-   the first `maxpicks`. No probability floor.
-5. **Deterministic tie-break:** sort key `(-SCORE, id)` with `id` compared as
+4. **Confidence floor:** after sorting, emit only picks with predicted
+   breakout probability `p > 0.05`, i.e. `SCORE > -2.944`
+   (`logit(0.05) = ln(0.05/0.95) ≈ -2.944`), then take the first `maxpicks`.
+   The floor binds on zero picked games across all 12 practice weeks, so it
+   costs nothing on real weeks; it is a second line of defense for
+   no-breakout / degenerate weeks where the drift gate does not fire (it
+   fixes the synthetic no-breakout and all-zero edge cases).
+5. **Ranking:** eligible, non-spike games sorted by `SCORE` descending, take
+   the first `maxpicks` after the floor.
+6. **Deterministic tie-break:** sort key `(-SCORE, id)` with `id` compared as
    a plain string, ascending. No randomness, no wall-clock use — same input
    always produces byte-identical output.
 
@@ -122,12 +129,15 @@ MAKEFUN_INPUT_DIR=/path/to/in MAKEFUN_OUTPUT_DIR=/path/to/out node main.ts
 
 Requirements: Node 22 (the grader runs 22.23.4, which executes TypeScript
 directly). No dependencies, no network, no files besides the input snapshot.
-Runtime is far under the 2-second per-case cap (~150–230 ms per case
+Runtime is far under the 2-second per-case cap (~150–390 ms per case
 including Node startup on the local harness, ~340 games per snapshot).
 
 ## Validation
 
-Local harness (`test-harness/run-all.sh --kit`), kit checker, bar 0.4:
+Local harness (`test-harness/run-all.sh --all`), kit checker, bar 0.4
+— v1.1 with the `p > 0.05` confidence floor. Kit scores are **identical** to
+the pre-floor v1 run on all 13 cases: the floor binds on zero picked games
+across all 12 practice weeks.
 
 | Case | Kind | DCG | Result |
 |---|---|---|---|
@@ -145,10 +155,34 @@ Local harness (`test-harness/run-all.sh --kit`), kit checker, bar 0.4:
 | p11 | no-breakout | 1.0000 | PASS (empty list) |
 | p12 | no-breakout | 1.0000 | PASS (empty list) |
 
-**12/13 cases pass, 92/100 kit points, mean practice DCG 0.688.** Every
-pick list matches the spec's backtest table pick-for-pick, in order, for all
-12 practice weeks. Determinism verified (two runs byte-identical on every
-case); every run 149–283 ms, well under the 1 s target.
+**Kit: 12/13 cases pass, 92/100 kit points, mean practice DCG 0.688.**
+Every pick list matches the spec's backtest table pick-for-pick, in order,
+for all 12 practice weeks.
+
+### Synthetic cases (5/5)
+
+| Case | DCG | Result |
+|---|---|---|
+| s-quiet | 1.0000 | PASS |
+| s-viral | 0.8007 | PASS |
+| s-none | 1.0000 | PASS — empty list (floor: was 0.0000 pre-floor) |
+| s-spike | 1.0000 | PASS |
+| s-climb | 0.8688 | PASS |
+
+### Edge cases (6/6)
+
+| Case | DCG | Result |
+|---|---|---|
+| e-empty | 1.0000 | PASS |
+| e-all-ineligible | 1.0000 | PASS |
+| e-all-zero | 1.0000 | PASS — empty list (floor) |
+| e-spike | 1.0000 | PASS — empty list (floor) |
+| e-newborn | 1.0000 | PASS — empty list (floor) |
+| e-zero-fav | 1.0000 | PASS |
+
+**Total: 23/24 cases pass (kit 12/13 + synthetic 5/5 + edge 6/6).**
+Determinism verified (two runs byte-identical on every case); every run
+154–387 ms, well under the 2-second per-case cap.
 
 \* p04 is a true normal week but its drift (−0.007) classifies it quiet, so it
 gets 4 picks instead of 7 — it still passes (0.49). The quiet/normal drift
